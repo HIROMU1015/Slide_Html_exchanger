@@ -1,0 +1,33 @@
+{
+  "name": "slide-project",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Workspace for converting Gemini HTML slides into editable PowerPoint decks.",
+  "scripts": {
+    "check": "tsc --noEmit && tsx scripts/check_inputs.ts",
+    "check:inputs": "tsx scripts/check_inputs.ts",
+    "inspect:html": "tsx scripts/inspect_html.ts",
+    "parse:html": "tsx src/parse_html.ts",
+    "generate:pptx": "tsx src/generate_pptx.ts",
+    "build:pptx": "tsx src/generate_pptx.ts",
+    "export:pdf": "tsx scripts/export_pptx_to_pdf.ts",
+    "visual:check": "tsx scripts/visual_compare.ts",
+    "validate:deck": "tsx scripts/validate_deck.ts",
+    "merge:decks": "tsx scripts/merge_decks.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "jszip": "^3.10.1",
+    "pptxgenjs": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

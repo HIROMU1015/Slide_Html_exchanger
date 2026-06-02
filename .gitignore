@@ -1,0 +1,58 @@
+# Dependencies and local toolchains
+node_modules/
+.tools/
+
+# Environment and logs
+.env
+.env.*
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Shared local research material
+docs/*.pdf
+!docs/source_paper.README.md
+
+# Deprecated root-level local inputs and generated outputs
+/input/*
+!/input/.gitkeep
+!/input/assets/
+!/input/assets/**/
+/input/assets/**/*
+!/input/assets/**/.gitkeep
+/output/*
+!/output/.gitkeep
+!/output/preview/
+/output/preview/*
+!/output/preview/.gitkeep
+/slide_data.json
+
+# Chapter-local source material and generated outputs
+/chapters/*/input/*
+!/chapters/*/input/.gitkeep
+!/chapters/*/input/assets/
+!/chapters/*/input/assets/**/
+/chapters/*/input/assets/**/*
+!/chapters/*/input/assets/**/.gitkeep
+/chapters/*/slide_data.json
+/chapters/*/output/*
+!/chapters/*/output/.gitkeep
+!/chapters/*/output/preview/
+/chapters/*/output/preview/*
+!/chapters/*/output/preview/.gitkeep
+
+# Final combined artifacts
+/dist/*
+!/dist/.gitkeep
+
+# Office temporary lock files
+~$*.pptx
+~$*.ppt
+~$*.docx
+~$*.xlsx
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/

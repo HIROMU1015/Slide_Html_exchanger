@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "defaultChapter": "ch01",
+  "chapters": [
+    {
+      "id": "ch01",
+      "order": 1,
+      "title": "Chapter 01",
+      "dir": "chapters/ch01",
+      "enabled": true
+    }
+  ],
+  "outputs": {
+    "pptx": "dist/seminar_deck.pptx",
+    "pdf": "dist/seminar_deck.pdf",
+    "report": "dist/combined_report.md"
+  }
+}
