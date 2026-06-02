@@ -14,6 +14,7 @@
     "export:pdf": "tsx scripts/export_pptx_to_pdf.ts",
     "visual:check": "tsx scripts/visual_compare.ts",
     "validate:deck": "tsx scripts/validate_deck.ts",
+    "process:chapter": "tsx scripts/process_chapter.ts",
     "merge:decks": "tsx scripts/merge_decks.ts",
     "typecheck": "tsc --noEmit"
   },

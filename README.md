@@ -102,6 +102,28 @@ This machine also has a portable Node.js copy under `.tools/`. In PowerShell, ru
 
 Scripts accept `--chapter <chapterId>`. If omitted, `ch01` is used.
 
+Recommended user workflow:
+
+1. Ask Codex to create a new chapter folder and manifest entry, such as `ch02`.
+2. Place only these files yourself:
+
+```text
+chapters/ch02/input/slides.html
+chapters/ch02/input/slides_reference.pdf
+```
+
+3. Ask Codex to process the chapter.
+
+Codex can then run the full pipeline with one command:
+
+```powershell
+.\scripts\npm-local.ps1 run process:chapter -- --chapter ch02
+```
+
+This runs typecheck, input check, HTML inspection, `slide_data.json` creation, PPTX generation, PDF export, and visual validation for that chapter.
+
+For manual step-by-step work, use:
+
 ```powershell
 .\scripts\npm-local.ps1 run check -- --chapter ch01
 .\scripts\npm-local.ps1 run inspect:html -- --chapter ch01
@@ -146,6 +168,7 @@ With one enabled chapter, this copies `chapters/ch01/output/deck.pptx` to `dist/
 - PDF export: `scripts/export_pptx_to_pdf.ts`
 - Visual validation: `scripts/visual_compare.ts`
 - Full validation runner: `scripts/validate_deck.ts`
+- Full chapter pipeline: `scripts/process_chapter.ts`
 - Final deck assembly: `scripts/merge_decks.ts`
 
 ## PPTX Reconstruction Defaults

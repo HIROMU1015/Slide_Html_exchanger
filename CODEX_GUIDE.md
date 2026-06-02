@@ -474,6 +474,21 @@ Root-level `input/`, `output/`, and `slide_data.json` are deprecated compatibili
 
 The shared paper PDF belongs at `docs/source_paper.pdf` and is common to all chapters. It should not be duplicated under each chapter unless the user explicitly asks for chapter-specific papers.
 
+Preferred collaboration model:
+
+- The user only places or provides chapter inputs: `slides.html` and `slides_reference.pdf`.
+- Codex creates chapter directories and updates `chapters/manifest.json` when needed.
+- Codex runs the conversion pipeline, validation, and report generation.
+- Codex does not ask the user to run routine npm commands unless a local interactive action is genuinely required.
+
+For a normal chapter conversion, Codex should run:
+
+```powershell
+.\scripts\npm-local.ps1 run process:chapter -- --chapter ch01
+```
+
+This command performs typecheck, input check, HTML inspection, parsing, PPTX generation, PDF export, and visual comparison for the selected chapter.
+
 Chapter commands:
 
 ```powershell
