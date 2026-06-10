@@ -15,11 +15,14 @@ interface InputCheck {
 const paths = currentChapterPaths();
 
 const checks: InputCheck[] = [
-  { label: "Chapter directory", path: paths.baseDir, kind: "dir", required: true },
+  { label: "Chapter input workspace", path: paths.baseDir, kind: "dir", required: true },
   { label: "Shared source paper PDF", path: paths.sourcePaperPath, kind: "file", required: false },
   { label: "Chapter input directory", path: paths.inputDir, kind: "dir", required: true },
+  { label: "Chapter inbox directory", path: `${paths.inputDir}/inbox`, kind: "dir", required: false },
+  { label: "Chapter archive directory", path: `${paths.inputDir}/archive`, kind: "dir", required: false },
   { label: "HTML slides", path: paths.htmlPath, kind: "file", required: true },
   { label: "Reference PDF", path: paths.referencePdfPath, kind: "file", required: false },
+  { label: "Equation registry", path: `${paths.inputDir}/equation_registry.json`, kind: "json", required: false },
   { label: "PowerPoint template", path: paths.templatePptxPath, kind: "file", required: false },
   { label: "Figure assets directory", path: `${paths.inputDir}/assets/figures`, kind: "dir", required: false },
   { label: "Equation assets directory", path: `${paths.inputDir}/assets/equations`, kind: "dir", required: false },

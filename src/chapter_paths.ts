@@ -88,9 +88,9 @@ export function chapterPaths(args: Partial<ChapterArgs> = {}): ChapterPaths {
     };
   }
 
-  const baseDir = `chapters/${chapterId}`;
-  const inputDir = `${baseDir}/input`;
-  const outputDir = `${baseDir}/output`;
+  const inputDir = `input/${chapterId}`;
+  const outputDir = `output/${chapterId}`;
+  const baseDir = inputDir;
 
   return {
     chapterId,
@@ -101,7 +101,7 @@ export function chapterPaths(args: Partial<ChapterArgs> = {}): ChapterPaths {
     htmlPath: `${inputDir}/slides.html`,
     referencePdfPath: `${inputDir}/slides_reference.pdf`,
     templatePptxPath: `${inputDir}/template.pptx`,
-    slideDataPath: `${baseDir}/slide_data.json`,
+    slideDataPath: `${outputDir}/slide_data.json`,
     deckPptxPath: `${outputDir}/deck.pptx`,
     deckPdfPath: `${outputDir}/deck.pdf`,
     fixReportPath: `${outputDir}/fix_report.md`,

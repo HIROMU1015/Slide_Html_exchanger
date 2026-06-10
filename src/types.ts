@@ -30,6 +30,7 @@ export interface SlideElement {
   kind: SlideElementKind;
   text?: string;
   html?: string;
+  equationId?: string;
   source?: string;
   notes?: string;
 }
@@ -38,29 +39,70 @@ export interface SlideTextBlock {
   id: string;
   role: SlideTextRole;
   source: string;
+  classes?: string[];
+  parentClasses?: string[];
+  layout?: SlideElementLayout;
   text: string;
   html?: string;
+  equationId?: string;
   items?: string[];
 }
 
 export interface SlideLeadCandidate {
   source: string;
   text: string;
+  html?: string;
 }
 
 export interface SlideCardStructure {
   index: number;
+  classes?: string[];
+  layout?: SlideElementLayout;
+  active?: boolean;
   number?: string;
   header?: string;
+  headerHtml?: string;
   text: string;
+  html?: string;
   items: string[];
+  itemHtmls?: string[];
 }
 
 export interface SlideFlowStructure {
   index: number;
   direction: "horizontal" | "vertical";
+  layout?: SlideElementLayout;
   items: string[];
+  itemHtmls?: string[];
   arrows: string[];
+}
+
+export interface SlideElementLayout {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  classes?: string[];
+  html?: string;
+  text?: string;
+  color?: string;
+  backgroundColor?: string;
+  borderColor?: string;
+  borderLeftColor?: string;
+  borderLeftWidth?: number;
+  borderTopColor?: string;
+  borderTopWidth?: number;
+  borderRadius?: number;
+  fontSize?: number;
+  lineHeight?: number;
+  fontWeight?: string;
+  textAlign?: string;
+  paddingLeft?: number;
+  paddingRight?: number;
+  paddingTop?: number;
+  paddingBottom?: number;
+  container?: SlideElementLayout;
+  children?: SlideElementLayout[];
 }
 
 export interface SlideComparisonStructure {
@@ -97,8 +139,10 @@ export interface SlideVisualStructure {
   comparison?: SlideComparisonStructure;
   equations: Array<{
     index: number;
+    layout?: SlideElementLayout;
     text: string;
     html?: string;
+    equationId?: string;
   }>;
   notes: string[];
 }
@@ -107,7 +151,9 @@ export interface Slide {
   index: number;
   chapter?: string;
   slide?: string;
+  template?: string;
   title?: string;
+  titleHtml?: string;
   lead?: SlideLeadCandidate;
   body: SlideTextBlock[];
   visualStructure: SlideVisualStructure;

@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { access, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { chapterPaths } from "../src/chapter_paths.js";
+
 interface Manifest {
   version: number;
   defaultChapter: string;
@@ -57,8 +59,9 @@ async function deckEntries(manifest: Manifest): Promise<{ decks: DeckEntry[]; wa
   for (const chapter of manifest.chapters
     .filter((chapter) => chapter.enabled !== false)
     .sort((a, b) => a.order - b.order)) {
-    const pptxPath = `${chapter.dir}/output/deck.pptx`;
-    const pdfPath = `${chapter.dir}/output/deck.pdf`;
+    const paths = chapterPaths({ chapterId: chapter.id });
+    const pptxPath = paths.deckPptxPath;
+    const pdfPath = paths.deckPdfPath;
     if (!(await exists(pptxPath))) {
       warnings.push(`Missing chapter deck: ${pptxPath}`);
       continue;

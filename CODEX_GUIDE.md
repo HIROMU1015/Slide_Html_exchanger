@@ -410,6 +410,8 @@ Constraints:
 
 Use shared design tokens in `src/theme.ts` as defaults, not as a rigid slide template. Slide-specific structure, card counts, emphasis positions, and layout choices should still follow `input/slides.html` and `slide_data.json`.
 
+These component defaults are shared across all chapters. When adding `ch03` or later, process the chapter with the same `src/` pipeline; do not copy ch1/ch2-specific PPTX edits into a chapter-local workaround.
+
 HTML class / style -> PPTX handling:
 
 - `.slide-title` -> title text box via `addSlideTitle` behavior
@@ -418,7 +420,7 @@ HTML class / style -> PPTX handling:
 - `.card-header` -> card heading
 - `.card-number` -> large muted number
 - `.hero-area` -> primary filled emphasis box
-- `.equation-box` -> light accent fill with accent left bar
+- `.equation-box` -> editable white rounded panel with layered rounded accent left bar
 - `.flow-horizontal` -> row of flow items with clear arrows
 - `.flow-vertical` -> stacked horizontal flow bands
 - `.flow-item` -> editable rounded rectangle
@@ -427,11 +429,19 @@ HTML class / style -> PPTX handling:
 - `.vs-column` -> comparison card
 - `.vs-arrow` -> center transition label
 - `.accent-text` -> red bold rich text
+- `strong` / `b` -> bold rich text in body text, card items, and flow items
 - `style="color: var(--accent-color)"` -> accent rich text
 - `style="color: #ffd166"` -> yellow rich text
 - `sup` -> superscript run when supported, otherwise caret fallback
 - `sub` -> subscript run when supported, otherwise underscore fallback
 - `br` -> line break
+
+Shared text sizes:
+
+- `.lead`: 18pt
+- `.text-block`: 18pt
+- `.key-line`, `.note`, `.next-note`: 18pt
+- card body and list item text: 18pt
 
 ---
 
@@ -445,39 +455,54 @@ After PPTX generation, always run validation:
 4. `npm run visual:check -- --chapter ch01`
 5. `npm run validate:deck`
 
-`chapters/<chapterId>/input/slides_reference.pdf` is a visual reference, not a pixel-perfect target. Generated PPTX may differ from the PDF when editability requires it, but it must preserve slide count, titles, major text, emphasized terms, comparison labels, equation blocks, and flow structure.
+`input/<chapterId>/slides_reference.pdf` is a visual reference, not a pixel-perfect target. Generated PPTX may differ from the PDF when editability requires it, but it must preserve slide count, titles, major text, emphasized terms, comparison labels, equation blocks, and flow structure.
 
-Validation should write `chapters/<chapterId>/output/visual_check_report.md` and append a summary to `chapters/<chapterId>/output/fix_report.md`. Warnings are review candidates; do not automatically redesign the Gemini HTML based only on visual-diff warnings.
+In addition to the automated text/structure checks, perform a layout-focused comparison against `input/<chapterId>/slides_reference.pdf` after exporting `output/<chapterId>/deck.pdf`. Render or inspect the reference PDF and generated PDF side by side, preferably writing a comparison sheet such as `output/<chapterId>/preview/reference_vs_generated_sheet.png`.
+
+For this layout check, focus on layout-level mismatches:
+
+- shape/card/equation/note types that differ from the reference
+- major shape positions, sizes, and ordering
+- grid, column, flow, connector, hero, note, and equation-block structure
+- missing or extra layout regions
+
+Do not treat text overlap, line wrapping, or cramped text as a layout failure unless the user explicitly asks for text-fit review. Report remaining layout mismatches separately from text-fit issues.
+
+Validation should write `output/<chapterId>/visual_check_report.md` and append a summary to `output/<chapterId>/fix_report.md`. Warnings are review candidates; do not automatically redesign the Gemini HTML based only on visual-diff warnings.
 
 ---
 
 ## 15. Multi-chapter workflow
 
-The project now supports chapter-scoped inputs and outputs. The recommended location for chapter work is:
+The project now supports chapter-scoped inputs and outputs. Inputs and outputs are separated at the top level:
 
 ```text
 docs/
   source_paper.pdf
-chapters/<chapterId>/
-  input/
+chapters/
+  manifest.json
+input/<chapterId>/
     slides.html
     slides_reference.pdf
-  output/
+    equation_registry.json
+    assets/
+output/<chapterId>/
+    slide_data.json
     deck.pptx
     deck.pdf
     fix_report.md
     visual_check_report.md
-  slide_data.json
+    preview/
 ```
 
-Root-level `input/`, `output/`, and `slide_data.json` are deprecated compatibility paths. Do not delete them, but prefer `chapters/<chapterId>/` for new work.
+Use `input/<chapterId>/` for source material and `output/<chapterId>/` for generated files. `chapters/` is kept for `manifest.json` and lightweight chapter notes.
 
 The shared paper PDF belongs at `docs/source_paper.pdf` and is common to all chapters. It should not be duplicated under each chapter unless the user explicitly asks for chapter-specific papers.
 
 Preferred collaboration model:
 
 - The user only places or provides chapter inputs: `slides.html` and `slides_reference.pdf`.
-- Codex creates chapter directories and updates `chapters/manifest.json` when needed.
+- Codex creates `input/<chapterId>/` and `output/<chapterId>/` directories and updates `chapters/manifest.json` when needed.
 - Codex runs the conversion pipeline, validation, and report generation.
 - Codex does not ask the user to run routine npm commands unless a local interactive action is genuinely required.
 
@@ -504,10 +529,10 @@ If no `--chapter` is provided, scripts default to `ch01`. Use `--legacy-root` on
 
 For each chapter:
 
-1. Place Gemini HTML at `chapters/<chapterId>/input/slides.html`.
-2. Place the visual reference PDF at `chapters/<chapterId>/input/slides_reference.pdf`.
-3. Run `parse:html` to create `chapters/<chapterId>/slide_data.json`.
-4. Run `build:pptx` to create `chapters/<chapterId>/output/deck.pptx`.
+1. Place Gemini HTML at `input/<chapterId>/slides.html`.
+2. Place the visual reference PDF at `input/<chapterId>/slides_reference.pdf`.
+3. Run `parse:html` to create `output/<chapterId>/slide_data.json`.
+4. Run `build:pptx` to create `output/<chapterId>/deck.pptx`.
 5. Run `export:pdf` and `visual:check` for chapter-local validation.
 
 Final deck assembly uses `chapters/manifest.json`:
@@ -522,4 +547,4 @@ Final deck assembly uses `chapters/manifest.json`:
 - `dist/seminar_deck.pdf` when available
 - `dist/combined_report.md`
 
-The shared conversion implementation remains in `src/`. Chapter-specific generated files should stay under `chapters/<chapterId>/`.
+The shared conversion implementation remains in `src/`. Chapter-specific generated files should stay under `output/<chapterId>/`.

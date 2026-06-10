@@ -2,7 +2,7 @@
 
 Place the chapter-specific Gemini prompt here when it is ready.
 
-This project now stores chapter inputs under `chapters/<chapterId>/input/`.
+This project now stores chapter inputs under `input/<chapterId>/`.
 
 For equation content, write plain LaTeX-style text such as `\exp{-iHt}`. Do not rely on bold, italic, or decorative styling to express equations. On Japanese Windows, `\` may display as `¥`; preserve it as the LaTeX command prefix.
 

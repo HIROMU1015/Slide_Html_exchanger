@@ -2,7 +2,7 @@
 
 Workspace for converting Gemini-generated HTML slides into editable PowerPoint files.
 
-This project now uses a multi-chapter layout. Each chapter owns its own HTML input, reference PDF, intermediate `slide_data.json`, generated PPTX/PDF, and validation reports.
+This project now uses a multi-chapter layout with top-level input and output folders. Each chapter owns its own HTML input, reference PDF, intermediate `slide_data.json`, generated PPTX/PDF, and validation reports.
 
 ## Folder Layout
 
@@ -14,16 +14,22 @@ docs/
   source_paper.pdf
 chapters/
   manifest.json
+input/
   ch01/
-    input/
-      slides.html
-      slides_reference.pdf
-    output/
-      deck.pptx
-      deck.pdf
-      fix_report.md
-      visual_check_report.md
+    slides.html
+    slides_reference.pdf
+    equation_registry.json
+    inbox/
+    archive/
+    assets/
+output/
+  ch01/
     slide_data.json
+    deck.pptx
+    deck.pdf
+    fix_report.md
+    visual_check_report.md
+    preview/
 src/
   parse_html.ts
   generate_pptx.ts
@@ -43,7 +49,7 @@ dist/
   combined_report.md
 ```
 
-Root-level `input/`, `output/`, and `slide_data.json` remain for compatibility, but the recommended workflow is `chapters/<chapterId>/`.
+The recommended workflow is now `input/<chapterId>/` for source material and `output/<chapterId>/` for generated files. The `chapters/` folder is kept for `manifest.json` and lightweight chapter notes.
 
 ## Git Upload Policy
 
@@ -80,7 +86,7 @@ See `docs/GIT_UPLOAD_CHECKLIST.md` for the first-upload steps.
 
 Place the original paper PDF at `docs/source_paper.pdf`. This file is shared by all chapters and is optional for normal generation.
 
-Use the paper only when equation text in `chapters/<chapterId>/input/slides.html` or `chapters/<chapterId>/input/slides_reference.pdf` is hard to read. It should be used to disambiguate equations, not to add new claims, explanations, citations, or slide content.
+Use the paper only when equation text in `input/<chapterId>/slides.html` or `input/<chapterId>/slides_reference.pdf` is hard to read. It should be used to disambiguate equations, not to add new claims, explanations, citations, or slide content.
 
 `npm run check` reports `docs/source_paper.pdf` as an optional input so the project can still run before the paper is supplied.
 
@@ -104,12 +110,14 @@ Scripts accept `--chapter <chapterId>`. If omitted, `ch01` is used.
 
 Recommended user workflow:
 
-1. Ask Codex to create a new chapter folder and manifest entry, such as `ch02`.
-2. Place only these files yourself:
+1. Ask Codex to create a new chapter input/output folder and manifest entry, such as `ch02`.
+2. Place new or updated files in the chapter inbox:
 
 ```text
-chapters/ch02/input/slides.html
-chapters/ch02/input/slides_reference.pdf
+input/ch02/inbox/
+  gemini-code-xxxx.html
+  reference_new.pdf
+  equation_registry.json
 ```
 
 3. Ask Codex to process the chapter.
@@ -121,6 +129,19 @@ Codex can then run the full pipeline with one command:
 ```
 
 This runs typecheck, input check, HTML inspection, `slide_data.json` creation, PPTX generation, PDF export, and visual validation for that chapter.
+
+During processing, `prepare_chapter_inputs.ts` promotes the newest inbox HTML/PDF/registry files to the canonical files:
+
+```text
+input/<chapterId>/slides.html
+input/<chapterId>/slides_reference.pdf
+input/<chapterId>/equation_registry.json
+```
+
+Any previous canonical files are copied to `input/<chapterId>/archive/<timestamp>/previous/`.
+When the full conversion pipeline completes successfully, the inbox contents are moved to `input/<chapterId>/archive/<timestamp>/inbox/`, leaving `input/<chapterId>/inbox/` empty. If the pipeline fails, the inbox is left intact.
+
+All chapter conversions use the shared implementation in `src/`. The text size defaults, rich-text preservation, and shape templates described below apply to any chapter processed with `--chapter <chapterId>`; avoid chapter-local workarounds unless the source HTML itself requires a unique layout.
 
 For manual step-by-step work, use:
 
@@ -146,9 +167,11 @@ After generating a chapter PPTX, run:
 .\scripts\npm-local.ps1 run visual:check -- --chapter ch01
 ```
 
-`export:pdf` tries LibreOffice first, then PowerPoint COM on Windows. If neither is available, create `chapters/<chapterId>/output/deck.pdf` manually from `chapters/<chapterId>/output/deck.pptx`, then run `visual:check`.
+`export:pdf` tries LibreOffice first, then PowerPoint COM on Windows. If neither is available, create `output/<chapterId>/deck.pdf` manually from `output/<chapterId>/deck.pptx`, then run `visual:check`.
 
 The reference PDF is a visual reference, not a pixel-perfect target. Keep slide count, titles, major text, emphasized terms, comparison labels, and flow structure intact while preserving editable PowerPoint objects.
+
+Also perform a layout-focused side-by-side check against `input/<chapterId>/slides_reference.pdf`, preferably by creating `output/<chapterId>/preview/reference_vs_generated_sheet.png`. For this check, focus on shape types, major positions, grid/flow/card/equation/note structure, and missing or extra layout regions. Ignore text overlap, wrapping, or cramped text unless a text-fit review is explicitly requested.
 
 ## Merge Decks
 
@@ -158,12 +181,12 @@ Chapter order is defined in `chapters/manifest.json`. To build the combined semi
 .\scripts\npm-local.ps1 run merge:decks
 ```
 
-With one enabled chapter, this copies `chapters/ch01/output/deck.pptx` to `dist/seminar_deck.pptx`. With multiple enabled chapters, the script uses PowerPoint COM on Windows to merge each chapter deck.
+With one enabled chapter, this copies `output/ch01/deck.pptx` to `dist/seminar_deck.pptx`. With multiple enabled chapters, the script uses PowerPoint COM on Windows to merge each chapter deck.
 
 ## Current Status
 
 - HTML inspection: `scripts/inspect_html.ts`
-- Intermediate data: `chapters/<chapterId>/slide_data.json`
+- Intermediate data: `output/<chapterId>/slide_data.json`
 - PPTX generation: `src/generate_pptx.ts`
 - PDF export: `scripts/export_pptx_to_pdf.ts`
 - Visual validation: `scripts/visual_compare.ts`
@@ -178,8 +201,45 @@ Shared design tokens live in `src/theme.ts`. They define colors, fonts, spacing,
 Key mappings:
 
 - `.card`, `.flow-item`, `.vs-column` become editable PowerPoint shapes.
-- `.equation-box` becomes editable text with light accent fill and an accent left bar.
+- `.equation-box` becomes editable text with a white rounded panel and a layered rounded accent left bar.
+- `section.slide[data-template="toc"]` becomes an editable table-of-contents slide. The source HTML should provide `.number-card` or `.card` items with a number, title, and subtitle; PPTX generation ignores the card frames and lays the items out as a two-column TOC on the normal slide background.
+- `section.slide[data-template="toc-divider"]` uses the same TOC layout as a chapter divider. Mark the next chapter item with `data-active="true"` on its `.number-card` or `.card`; that item stays in the normal text color while the other chapter items are dimmed. The title line, such as `Table of contents`, stays in the normal title color.
+- `.lead`, `.text-block`, `.key-line`, `.note`, `.next-note`, and card body text use 18pt as the shared PPTX default.
+- The default PPTX slide background is `THEME.colors.pageBg` in `src/theme.ts`. For one run, override it with `PPTX_SLIDE_BACKGROUND`, for example: `$env:PPTX_SLIDE_BACKGROUND='FFFFFF'; .\scripts\npm-local.ps1 run process:chapter -- --chapter ch01`.
+- `strong` / `b` markup is preserved in body text, card items, and flow items, including partial bold phrases inside a sentence.
 - Equation text should be plain LaTeX-style text such as `\exp{-iHt}`; do not emulate equations with bold or italic styling. On Japanese Windows, `\` may display as `¥`.
 - If an equation is unclear in the HTML or reference PDF, consult `docs/source_paper.pdf` only to preserve the correct equation text.
 - `.accent-text`, accent inline styles, yellow inline styles, `sup`, `sub`, and `br` are handled by `src/rich_text.ts` where practical.
 - Normal text should remain editable and should not be converted into slide screenshots.
+
+Example TOC source:
+
+```html
+<section class="slide" data-chapter="0" data-slide="2" data-template="toc">
+  <h2 class="slide-title">Table of contents</h2>
+  <div class="content">
+    <div class="grid-3">
+      <div class="number-card">
+        <div class="number">01</div>
+        <div class="card-title">章タイトル</div>
+        <p>章のサブタイトル</p>
+      </div>
+    </div>
+  </div>
+</section>
+```
+
+For a divider slide:
+
+```html
+<section class="slide" data-chapter="0" data-slide="divider-01" data-template="toc-divider">
+  <h2 class="slide-title">Table of contents</h2>
+  <div class="content">
+    <div class="number-card" data-active="true">
+      <div class="number">01</div>
+      <div class="card-title">章タイトル</div>
+      <p>章のサブタイトル</p>
+    </div>
+  </div>
+</section>
+```

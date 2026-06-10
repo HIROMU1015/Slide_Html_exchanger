@@ -1,20 +1,20 @@
 # Chapter ch01
 
-This directory is a placeholder for the default chapter.
+This directory is a lightweight note placeholder for the default chapter.
 
 Place chapter-specific files here:
 
 ```text
-chapters/ch01/input/slides.html
-chapters/ch01/input/slides_reference.pdf
+input/ch01/slides.html
+input/ch01/slides_reference.pdf
 ```
 
 Generated files stay local and are ignored by Git:
 
 ```text
-chapters/ch01/slide_data.json
-chapters/ch01/output/deck.pptx
-chapters/ch01/output/deck.pdf
-chapters/ch01/output/fix_report.md
-chapters/ch01/output/visual_check_report.md
+output/ch01/slide_data.json
+output/ch01/deck.pptx
+output/ch01/deck.pdf
+output/ch01/fix_report.md
+output/ch01/visual_check_report.md
 ```

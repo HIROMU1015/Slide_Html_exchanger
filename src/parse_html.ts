@@ -1,6 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { load, type CheerioAPI } from "cheerio";
 
@@ -11,6 +13,7 @@ import {
   type SlideCardStructure,
   type SlideComparisonStructure,
   type SlideData,
+  type SlideElementLayout,
   type SlideElement,
   type SlideElementKind,
   type SlideFlowStructure,
@@ -20,6 +23,8 @@ import {
 } from "./types.js";
 
 type Selection = ReturnType<CheerioAPI>;
+type BrowserLayoutMap = Record<number, Record<string, SlideElementLayout>>;
+const execFileAsync = promisify(execFile);
 
 const recognizedLayoutClasses = [
   "slide-title",
@@ -35,6 +40,8 @@ const recognizedLayoutClasses = [
   "hero-area",
   "hero",
   "lead",
+  "text-block",
+  "soft-section",
   "equation-box",
   "flow",
   "v-flow",
@@ -50,6 +57,7 @@ const recognizedLayoutClasses = [
   "vs-arrow",
   "bottom-connect",
   "next-note",
+  "key-line",
   "list-block",
   "accent-text",
   "note",
@@ -76,14 +84,267 @@ function textFrom(selection: Selection): string {
   return normalizeText(clone.text());
 }
 
+function classList(selection: Selection): string[] {
+  return (selection.attr("class") ?? "")
+    .split(/\s+/)
+    .map((className) => className.trim())
+    .filter(Boolean);
+}
+
 function compactHtml(selection: Selection): string | undefined {
   const html = selection.html();
   const compact = html?.replace(/\s+/g, " ").trim();
   return compact ? compact : undefined;
 }
 
+function hasRichInlineMarkup(selection: Selection): boolean {
+  return selection.find("strong, b, em, i, sup, sub, br, ul, ol, li, .accent-text, .math").length > 0;
+}
+
+async function firstExistingPath(candidates: string[]): Promise<string | undefined> {
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue;
+    }
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // Continue searching.
+    }
+  }
+  return undefined;
+}
+
+async function findBrowserExecutable(): Promise<string | undefined> {
+  const programFiles = process.env.ProgramFiles ?? "";
+  const programFilesX86 = process.env["ProgramFiles(x86)"] ?? "";
+  const localAppData = process.env.LocalAppData ?? "";
+  const candidates = [
+    process.env.CODEX_HTML_LAYOUT_BROWSER ?? "",
+    resolve(programFilesX86, "Microsoft/Edge/Application/msedge.exe"),
+    resolve(programFiles, "Microsoft/Edge/Application/msedge.exe"),
+    resolve(localAppData, "Microsoft/Edge/Application/msedge.exe"),
+    resolve(localAppData, "ms-playwright/chromium-1187/chrome-win/chrome.exe"),
+    resolve(programFiles, "Google/Chrome/Application/chrome.exe"),
+    resolve(programFilesX86, "Google/Chrome/Application/chrome.exe")
+  ];
+  return firstExistingPath(candidates);
+}
+
+function layoutProbeScript(): string {
+  return String.raw`
+<script>
+(() => {
+  const blockSelector = [
+    ".lead",
+    ".hero-area",
+    ".hero",
+    ".content > p",
+    ".soft-section",
+    ".text-block",
+    ".list-block",
+    ".card",
+    ".number-card",
+    ".equation-box",
+    ".flow-horizontal",
+    ".flow-vertical",
+    ".flow",
+    ".v-flow",
+    ".vs-container",
+    ".note",
+    ".bottom-connect",
+    ".next-note",
+    ".key-line"
+  ].join(", ");
+  const componentAncestorSelector = [
+    ".lead",
+    ".hero-area",
+    ".hero",
+    ".soft-section",
+    ".text-block",
+    ".list-block",
+    ".card",
+    ".number-card",
+    ".equation-box",
+    ".flow-horizontal",
+    ".flow-vertical",
+    ".flow",
+    ".v-flow",
+    ".vs-container",
+    ".note",
+    ".bottom-connect",
+    ".next-note",
+    ".key-line"
+  ].join(", ");
+
+  const px = (value) => {
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const rectFor = (element, slideRect) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      x: rect.left - slideRect.left,
+      y: rect.top - slideRect.top,
+      w: rect.width,
+      h: rect.height
+    };
+  };
+  const styleFor = (element) => {
+    const style = getComputedStyle(element);
+    const fontSize = px(style.fontSize);
+    let lineHeight = px(style.lineHeight);
+    if (lineHeight === undefined && fontSize !== undefined) {
+      lineHeight = fontSize * 1.2;
+    }
+    return {
+      classes: Array.from(element.classList),
+      html: element.innerHTML.replace(/\s+/g, " ").trim(),
+      text: element.textContent.replace(/\s+/g, " ").trim(),
+      color: style.color,
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderLeftColor: style.borderLeftColor,
+      borderLeftWidth: px(style.borderLeftWidth),
+      borderTopColor: style.borderTopColor,
+      borderTopWidth: px(style.borderTopWidth),
+      borderRadius: px(style.borderTopLeftRadius),
+      fontSize,
+      lineHeight,
+      fontWeight: style.fontWeight,
+      textAlign: style.textAlign,
+      paddingLeft: px(style.paddingLeft),
+      paddingRight: px(style.paddingRight),
+      paddingTop: px(style.paddingTop),
+      paddingBottom: px(style.paddingBottom)
+    };
+  };
+  const layoutFor = (element, slideRect) => ({ ...rectFor(element, slideRect), ...styleFor(element) });
+  const hasComponentAncestor = (element, slide) => {
+    for (let parent = element.parentElement; parent && parent !== slide; parent = parent.parentElement) {
+      if (parent.matches(componentAncestorSelector)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const nextIdFactory = (slideIndex) => {
+    const counters = new Map();
+    return (kind) => {
+      const next = (counters.get(kind) || 0) + 1;
+      counters.set(kind, next);
+      return "s" + slideIndex + "-" + kind + "-" + next;
+    };
+  };
+  const kindFor = (element) => {
+    if (element.classList.contains("lead")) return "lead";
+    if (element.classList.contains("hero-area") || element.classList.contains("hero")) return "lead";
+    if (element.matches(".content > p")) return "paragraph";
+    if (element.classList.contains("soft-section")) return "text-block";
+    if (element.classList.contains("text-block")) return "text-block";
+    if (element.classList.contains("list-block")) return "list";
+    if (element.classList.contains("card") || element.classList.contains("number-card")) return "card";
+    if (element.classList.contains("equation-box")) return "equation";
+    if (
+      element.classList.contains("flow-horizontal") ||
+      element.classList.contains("flow-vertical") ||
+      element.classList.contains("flow") ||
+      element.classList.contains("v-flow")
+    ) return "flow";
+    if (element.classList.contains("vs-container")) return "comparison";
+    return "note";
+  };
+
+  const output = {};
+  document.querySelectorAll("section.slide").forEach((slide, slideZeroIndex) => {
+    const slideIndex = slideZeroIndex + 1;
+    const slideRect = slide.getBoundingClientRect();
+    const nextId = nextIdFactory(slideIndex);
+    const slideLayouts = {};
+    slide.querySelectorAll(blockSelector).forEach((element) => {
+      if (hasComponentAncestor(element, slide)) {
+        return;
+      }
+      const id = nextId(kindFor(element));
+      const layout = layoutFor(element, slideRect);
+      const softParent = element.closest(".soft-section");
+      if (softParent && softParent !== element) {
+        layout.container = layoutFor(softParent, slideRect);
+      }
+      if (
+        element.classList.contains("flow-horizontal") ||
+        element.classList.contains("flow-vertical") ||
+        element.classList.contains("flow") ||
+        element.classList.contains("v-flow")
+      ) {
+        layout.children = Array.from(element.children)
+          .filter((child) =>
+            child.classList.contains("flow-item") ||
+            child.classList.contains("flow-arrow") ||
+            child.classList.contains("v-flow-item") ||
+            child.classList.contains("v-flow-arrow")
+          )
+          .map((child) => layoutFor(child, slideRect));
+      }
+      slideLayouts[id] = layout;
+    });
+    output[slideIndex] = slideLayouts;
+  });
+  const pre = document.createElement("pre");
+  pre.id = "__codex_layout__";
+  pre.textContent = JSON.stringify(output);
+  document.body.appendChild(pre);
+})();
+</script>`;
+}
+
+async function extractBrowserLayouts(htmlPath: string, reportPath: string): Promise<BrowserLayoutMap> {
+  const browser = await findBrowserExecutable();
+  if (!browser) {
+    return {};
+  }
+
+  const absoluteHtmlPath = resolve(process.cwd(), htmlPath);
+  const html = await readFile(absoluteHtmlPath, "utf8");
+  const probeHtml = html.includes("</body>")
+    ? html.replace("</body>", `${layoutProbeScript()}</body>`)
+    : `${html}${layoutProbeScript()}`;
+  const probePath = resolve(process.cwd(), dirname(reportPath), "layout_probe.html");
+  await mkdir(dirname(probePath), { recursive: true });
+  await writeFile(probePath, probeHtml, "utf8");
+
+  try {
+    const { stdout } = await execFileAsync(
+      browser,
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--allow-file-access-from-files",
+        "--dump-dom",
+        pathToFileURL(probePath).href
+      ],
+      { maxBuffer: 30 * 1024 * 1024, timeout: 30000 }
+    );
+    const $ = load(stdout);
+    const json = $("#__codex_layout__").text();
+    return json ? JSON.parse(json) as BrowserLayoutMap : {};
+  } catch {
+    return {};
+  } finally {
+    try {
+      await unlink(probePath);
+    } catch {
+      // Temporary probe cleanup is best-effort.
+    }
+  }
+}
+
 function maybeAddTextBlock(
+  $: CheerioAPI,
   blocks: SlideTextBlock[],
+  layoutById: Record<string, SlideElementLayout> | undefined,
   block: {
     id: string;
     role: SlideTextRole;
@@ -105,8 +366,31 @@ function maybeAddTextBlock(
     text
   };
 
+  const classes = classList(block.selection);
+  if (classes.length > 0) {
+    textBlock.classes = classes;
+  }
+
+  const parentClasses = block.selection
+    .parents()
+    .toArray()
+    .flatMap((element) => classList($(element)))
+    .filter((className) => recognizedLayoutClasses.includes(className as (typeof recognizedLayoutClasses)[number]));
+  if (parentClasses.length > 0) {
+    textBlock.parentClasses = [...new Set(parentClasses)];
+  }
+  const layout = layoutById?.[block.id];
+  if (layout) {
+    textBlock.layout = layout;
+  }
+
   if (block.items && block.items.length > 0) {
     textBlock.items = block.items;
+  } else {
+    const nestedItems = listItemsDeep($, block.selection);
+    if (nestedItems.length > 0) {
+      textBlock.items = nestedItems;
+    }
   }
 
   if (block.includeHtml) {
@@ -115,6 +399,10 @@ function maybeAddTextBlock(
       textBlock.html = html;
     }
   }
+  const equationId = block.selection.attr("data-equation-id")?.trim();
+  if (equationId) {
+    textBlock.equationId = equationId;
+  }
 
   blocks.push(textBlock);
 }
@@ -122,6 +410,14 @@ function maybeAddTextBlock(
 function listItems($: CheerioAPI, selection: Selection): string[] {
   return selection
     .children("li")
+    .toArray()
+    .map((element) => textFrom($(element)))
+    .filter(Boolean);
+}
+
+function listItemsDeep($: CheerioAPI, selection: Selection): string[] {
+  return selection
+    .find("li")
     .toArray()
     .map((element) => textFrom($(element)))
     .filter(Boolean);
@@ -140,8 +436,12 @@ function nonZeroClassCounts(slide: Selection): Record<string, number> {
   return counts;
 }
 
-function determineLayoutTypes(counts: Record<string, number>): string[] {
+function determineLayoutTypes(counts: Record<string, number>, template?: string): string[] {
   const layoutTypes: string[] = [];
+
+  if (template) {
+    layoutTypes.push(`template:${template}`);
+  }
 
   if (counts["hero-area"]) {
     layoutTypes.push("hero");
@@ -173,7 +473,7 @@ function determineLayoutTypes(counts: Record<string, number>): string[] {
   if (counts["equation-box"]) {
     layoutTypes.push("equation");
   }
-  if (counts["bottom-connect"] || counts["next-note"]) {
+  if (counts["bottom-connect"] || counts["next-note"] || counts["key-line"]) {
     layoutTypes.push("bottom-connect");
   }
   if (layoutTypes.length === 0 && counts.content) {
@@ -186,7 +486,12 @@ function determineLayoutTypes(counts: Record<string, number>): string[] {
   return layoutTypes;
 }
 
-function buildCards($: CheerioAPI, slide: Selection): SlideCardStructure[] {
+function buildCards(
+  $: CheerioAPI,
+  slide: Selection,
+  slideIndex: number,
+  layoutById: Record<string, SlideElementLayout> | undefined
+): SlideCardStructure[] {
   return slide
     .find(".card, .number-card")
     .toArray()
@@ -196,43 +501,83 @@ function buildCards($: CheerioAPI, slide: Selection): SlideCardStructure[] {
         .find(".list-block, ul, ol")
         .toArray()
         .flatMap((listElement) => listItems($, $(listElement)));
+      const itemHtmls = card
+        .find(".list-block li, ul li, ol li")
+        .toArray()
+        .map((itemElement) => compactHtml($(itemElement)))
+        .filter((value): value is string => Boolean(value));
       const structure: SlideCardStructure = {
         index: index + 1,
         text: textFrom(card),
         items
       };
+      const html = compactHtml(card);
+      if (html) {
+        structure.html = html;
+      }
+      if (itemHtmls.length > 0) {
+        structure.itemHtmls = itemHtmls;
+      }
+      const classes = classList(card);
+      if (classes.length > 0) {
+        structure.classes = classes;
+      }
+      if (/^(true|1|yes)$/i.test(card.attr("data-active")?.trim() ?? "") || classes.some((className) => ["active", "current"].includes(className))) {
+        structure.active = true;
+      }
+      const layout = layoutById?.[`s${slideIndex}-card-${index + 1}`];
+      if (layout) {
+        structure.layout = layout;
+      }
       const number = textFrom(card.children(".card-number, .number").first());
-      const header = textFrom(card.children(".card-header, .card-title").first());
+      const headerSelection = card.children(".card-header, .card-title").first();
+      const header = textFrom(headerSelection);
       if (number) {
         structure.number = number;
       }
       if (header) {
         structure.header = header;
       }
+      const headerHtml = compactHtml(headerSelection);
+      if (headerHtml) {
+        structure.headerHtml = headerHtml;
+      }
       return structure;
     });
 }
 
-function buildFlows($: CheerioAPI, slide: Selection): SlideFlowStructure[] {
+function buildFlows(
+  $: CheerioAPI,
+  slide: Selection,
+  slideIndex: number,
+  layoutById: Record<string, SlideElementLayout> | undefined
+): SlideFlowStructure[] {
   const flows: SlideFlowStructure[] = [];
 
   slide.find(".flow-horizontal, .flow-vertical, .flow, .v-flow").each((index, element) => {
     const flow = $(element);
     const direction = flow.hasClass("flow-vertical") || flow.hasClass("v-flow") ? "vertical" : "horizontal";
-    flows.push({
+    const itemSelections = flow.find(".flow-item, .v-flow-item").toArray().map((item) => $(item));
+    const structure: SlideFlowStructure = {
       index: index + 1,
       direction,
-      items: flow
-        .find(".flow-item, .v-flow-item")
-        .toArray()
-        .map((item) => textFrom($(item)))
+      items: itemSelections
+        .map((item) => textFrom(item))
         .filter(Boolean),
+      itemHtmls: itemSelections
+        .map((item) => compactHtml(item))
+        .filter((value): value is string => Boolean(value)),
       arrows: flow
         .find(".flow-arrow, .v-flow-arrow")
         .toArray()
         .map((arrow) => textFrom($(arrow)))
         .filter(Boolean)
-    });
+    };
+    const layout = layoutById?.[`s${slideIndex}-flow-${index + 1}`];
+    if (layout) {
+      structure.layout = layout;
+    }
+    flows.push(structure);
   });
 
   return flows;
@@ -275,7 +620,9 @@ function buildComparison($: CheerioAPI, slide: Selection): SlideComparisonStruct
 function buildVisualStructure(
   $: CheerioAPI,
   slide: Selection,
-  counts: Record<string, number>
+  counts: Record<string, number>,
+  slideIndex: number,
+  layoutById: Record<string, SlideElementLayout> | undefined
 ): SlideVisualStructure {
   const equations = slide
     .find(".equation-box")
@@ -286,22 +633,30 @@ function buildVisualStructure(
         index: index + 1,
         text: textFrom(equation)
       };
+      const layout = layoutById?.[`s${slideIndex}-equation-${index + 1}`];
+      if (layout) {
+        data.layout = layout;
+      }
       const html = compactHtml(equation);
       if (html) {
         data.html = html;
+      }
+      const equationId = equation.attr("data-equation-id")?.trim();
+      if (equationId) {
+        data.equationId = equationId;
       }
       return data;
     });
 
   const notes = slide
-    .find(".note, .bottom-connect, .next-note")
+    .find(".note, .bottom-connect, .next-note, .key-line")
     .toArray()
     .map((element) => textFrom($(element)))
     .filter(Boolean);
   const cardCount = (counts.card ?? 0) + (counts["number-card"] ?? 0);
 
   const visualStructure: SlideVisualStructure = {
-    layoutTypes: determineLayoutTypes(counts),
+    layoutTypes: determineLayoutTypes(counts, slide.attr("data-template")?.trim()),
     recognizedClasses: counts,
     counts: {
       cards: cardCount,
@@ -313,14 +668,14 @@ function buildVisualStructure(
       vsContainers: counts["vs-container"] ?? 0,
       vsColumns: counts["vs-column"] ?? 0,
       lists: counts["list-block"] ?? 0,
-      notes: (counts.note ?? 0) + (counts["next-note"] ?? 0),
-      bottomConnectors: (counts["bottom-connect"] ?? 0) + (counts["next-note"] ?? 0),
+      notes: (counts.note ?? 0) + (counts["next-note"] ?? 0) + (counts["key-line"] ?? 0),
+      bottomConnectors: (counts["bottom-connect"] ?? 0) + (counts["next-note"] ?? 0) + (counts["key-line"] ?? 0),
       images: slide.find("img").length,
       svgs: slide.find("svg").length,
       tables: slide.find("table").length
     },
-    cards: buildCards($, slide),
-    flows: buildFlows($, slide),
+    cards: buildCards($, slide, slideIndex, layoutById),
+    flows: buildFlows($, slide, slideIndex, layoutById),
     equations,
     notes
   };
@@ -360,6 +715,9 @@ function buildElements(body: SlideTextBlock[]): SlideElement[] {
     if (block.html) {
       element.html = block.html;
     }
+    if (block.equationId) {
+      element.equationId = block.equationId;
+    }
     return element;
   });
 }
@@ -368,95 +726,208 @@ function collectBodyBlocks(
   $: CheerioAPI,
   slide: Selection,
   slideIndex: number,
-  leadText: string | undefined
+  leadText: string | undefined,
+  layoutById: Record<string, SlideElementLayout> | undefined
 ): SlideTextBlock[] {
   const blocks: SlideTextBlock[] = [];
 
-  slide.find(".lead, .hero-area, .hero").each((index, element) => {
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-lead-${index + 1}`,
-      role: "lead",
-      source: $(element).hasClass("hero-area") ? ".hero-area" : $(element).hasClass("hero") ? ".hero" : ".lead",
-      selection: $(element)
-    });
-  });
+  const counters = new Map<string, number>();
+  const nextId = (kind: string): string => {
+    const next = (counters.get(kind) ?? 0) + 1;
+    counters.set(kind, next);
+    return `s${slideIndex}-${kind}-${next}`;
+  };
 
-  slide.find(".content > p").each((index, element) => {
-    const paragraph = $(element);
-    const text = textFrom(paragraph);
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-paragraph-${index + 1}`,
-      role: text && text === leadText ? "lead" : "paragraph",
-      source: ".content > p",
-      selection: paragraph,
-      includeHtml: paragraph.find("sup, sub").length > 0
-    });
-  });
+  const blockSelector = [
+    ".lead",
+    ".hero-area",
+    ".hero",
+    ".content > p",
+    ".soft-section",
+    ".text-block",
+    ".list-block",
+    ".card",
+    ".number-card",
+    ".equation-box",
+    ".flow-horizontal",
+    ".flow-vertical",
+    ".flow",
+    ".v-flow",
+    ".vs-container",
+    ".note",
+    ".bottom-connect",
+    ".next-note",
+    ".key-line"
+  ].join(", ");
+  const componentAncestorSelector = [
+    ".lead",
+    ".hero-area",
+    ".hero",
+    ".soft-section",
+    ".text-block",
+    ".list-block",
+    ".card",
+    ".number-card",
+    ".equation-box",
+    ".flow-horizontal",
+    ".flow-vertical",
+    ".flow",
+    ".v-flow",
+    ".vs-container",
+    ".note",
+    ".bottom-connect",
+    ".next-note",
+    ".key-line"
+  ].join(", ");
 
-  slide.find(".list-block").each((index, element) => {
-    const list = $(element);
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-list-${index + 1}`,
-      role: "list",
-      source: ".list-block",
-      selection: list,
-      items: listItems($, list)
-    });
-  });
+  slide.find(blockSelector).each((_, element) => {
+    const selection = $(element);
+    if (selection.parents(componentAncestorSelector).length > 0) {
+      return;
+    }
 
-  slide.find(".card, .number-card").each((index, element) => {
-    const card = $(element);
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-card-${index + 1}`,
-      role: "card",
-      source: card.hasClass("number-card") ? ".number-card" : ".card",
-      selection: card
-    });
-  });
+    if (selection.hasClass("lead")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("lead"),
+        role: "lead",
+        source: ".lead",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
 
-  slide.find(".equation-box").each((index, element) => {
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-equation-${index + 1}`,
-      role: "equation",
-      source: ".equation-box",
-      selection: $(element),
-      includeHtml: true
-    });
-  });
+    if (selection.hasClass("hero-area") || selection.hasClass("hero")) {
+      const source = selection.hasClass("hero-area") ? ".hero-area" : ".hero";
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("lead"),
+        role: "lead",
+        source,
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
 
-  slide.find(".flow-horizontal, .flow-vertical, .flow, .v-flow").each((index, element) => {
-    const flow = $(element);
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-flow-${index + 1}`,
-      role: "flow",
-      source: flow.hasClass("flow-vertical")
-        ? ".flow-vertical"
-        : flow.hasClass("v-flow")
-          ? ".v-flow"
-          : flow.hasClass("flow")
-            ? ".flow"
-            : ".flow-horizontal",
-      selection: flow
-    });
-  });
+    if (selection.is(".content > p")) {
+      const text = textFrom(selection);
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("paragraph"),
+        role: text && text === leadText ? "lead" : "paragraph",
+        source: ".content > p",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
 
-  slide.find(".vs-container").each((index, element) => {
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-comparison-${index + 1}`,
-      role: "comparison",
-      source: ".vs-container",
-      selection: $(element)
-    });
-  });
+    if (selection.hasClass("soft-section")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("text-block"),
+        role: "paragraph",
+        source: ".soft-section",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
 
-  slide.find(".note, .bottom-connect, .next-note").each((index, element) => {
-    const note = $(element);
-    maybeAddTextBlock(blocks, {
-      id: `s${slideIndex}-note-${index + 1}`,
-      role: note.hasClass("bottom-connect") || note.hasClass("next-note") ? "connector" : "note",
-      source: note.hasClass("bottom-connect") ? ".bottom-connect" : note.hasClass("next-note") ? ".next-note" : ".note",
-      selection: note
-    });
+    if (selection.hasClass("text-block")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("text-block"),
+        role: "paragraph",
+        source: ".text-block",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
+
+    if (selection.hasClass("list-block")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("list"),
+        role: "list",
+        source: ".list-block",
+        selection,
+        items: listItems($, selection),
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
+
+    if (selection.hasClass("card") || selection.hasClass("number-card")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("card"),
+        role: "card",
+        source: selection.hasClass("number-card") ? ".number-card" : ".card",
+        selection
+      });
+      return;
+    }
+
+    if (selection.hasClass("equation-box")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("equation"),
+        role: "equation",
+        source: ".equation-box",
+        selection,
+        includeHtml: true
+      });
+      return;
+    }
+
+    if (
+      selection.hasClass("flow-horizontal") ||
+      selection.hasClass("flow-vertical") ||
+      selection.hasClass("flow") ||
+      selection.hasClass("v-flow")
+    ) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("flow"),
+        role: "flow",
+        source: selection.hasClass("flow-vertical")
+          ? ".flow-vertical"
+          : selection.hasClass("v-flow")
+            ? ".v-flow"
+            : selection.hasClass("flow")
+              ? ".flow"
+              : ".flow-horizontal",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+      return;
+    }
+
+    if (selection.hasClass("vs-container")) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("comparison"),
+        role: "comparison",
+        source: ".vs-container",
+        selection
+      });
+      return;
+    }
+
+    if (
+      selection.hasClass("note") ||
+      selection.hasClass("bottom-connect") ||
+      selection.hasClass("next-note") ||
+      selection.hasClass("key-line")
+    ) {
+      maybeAddTextBlock($, blocks, layoutById, {
+        id: nextId("note"),
+        role: selection.hasClass("bottom-connect") || selection.hasClass("next-note") || selection.hasClass("key-line") ? "connector" : "note",
+        source: selection.hasClass("bottom-connect")
+          ? ".bottom-connect"
+          : selection.hasClass("next-note")
+            ? ".next-note"
+            : selection.hasClass("key-line")
+              ? ".key-line"
+              : ".note",
+        selection,
+        includeHtml: hasRichInlineMarkup(selection)
+      });
+    }
   });
 
   return blocks;
@@ -505,7 +976,7 @@ function buildWarningsAndHints(
   if (counts["vs-container"]) {
     slide.reconstructionHints.push(".vs-container should become a comparison layout with two editable columns and a divider label.");
   }
-  if (counts["bottom-connect"] || counts["next-note"]) {
+  if (counts["bottom-connect"] || counts["next-note"] || counts["key-line"]) {
     slide.reconstructionHints.push(".bottom-connect should stay as a separate bottom connector/note region.");
   }
   if (counts["accent-text"]) {
@@ -513,17 +984,29 @@ function buildWarningsAndHints(
   }
 }
 
-function parseSlide($: CheerioAPI, section: Selection, index: number): Slide {
+function parseSlide(
+  $: CheerioAPI,
+  section: Selection,
+  index: number,
+  layoutById: Record<string, SlideElementLayout> | undefined
+): Slide {
   const counts = nonZeroClassCounts(section);
-  const title = textFrom(section.children(".slide-title").first()) || textFrom(section.find(".slide-title").first());
+  const titleSelection = section.children(".slide-title").first().length > 0
+    ? section.children(".slide-title").first()
+    : section.find(".slide-title").first();
+  const title = textFrom(titleSelection);
+  const titleHtml = hasRichInlineMarkup(titleSelection) ? compactHtml(titleSelection) : undefined;
   const leadCandidate = firstTextSelection(section, [".lead", ".hero-area", ".hero", ".content > p"]);
   const leadText = leadCandidate ? textFrom(leadCandidate.selection) : undefined;
-  const body = collectBodyBlocks($, section, index, leadText);
+  const leadHtml = leadCandidate && hasRichInlineMarkup(leadCandidate.selection)
+    ? compactHtml(leadCandidate.selection)
+    : undefined;
+  const body = collectBodyBlocks($, section, index, leadText, layoutById);
 
   const slide: Slide = {
     index,
     body,
-    visualStructure: buildVisualStructure($, section, counts),
+    visualStructure: buildVisualStructure($, section, counts, index, layoutById),
     elements: buildElements(body),
     reconstructionHints: [],
     warnings: []
@@ -531,6 +1014,7 @@ function parseSlide($: CheerioAPI, section: Selection, index: number): Slide {
 
   const chapter = section.attr("data-chapter");
   const slideId = section.attr("data-slide");
+  const template = section.attr("data-template")?.trim();
 
   if (chapter) {
     slide.chapter = chapter;
@@ -538,14 +1022,23 @@ function parseSlide($: CheerioAPI, section: Selection, index: number): Slide {
   if (slideId) {
     slide.slide = slideId;
   }
+  if (template) {
+    slide.template = template;
+  }
   if (title) {
     slide.title = title;
+    if (titleHtml) {
+      slide.titleHtml = titleHtml;
+    }
   }
   if (leadCandidate && leadText) {
     slide.lead = {
       source: leadCandidate.source,
       text: leadText
     };
+    if (leadHtml) {
+      slide.lead.html = leadHtml;
+    }
   }
 
   buildWarningsAndHints(slide, counts, leadCandidate?.source);
@@ -561,6 +1054,7 @@ export async function parseHtmlDeck(options: ParseHtmlOptions = {}): Promise<Sli
   const shouldWrite = options.writeFiles ?? true;
 
   const html = await readFile(resolve(process.cwd(), htmlPath), "utf8");
+  const browserLayouts = await extractBrowserLayouts(htmlPath, reportPath);
   const $ = load(html);
   const deck = $("main.deck").first();
   const warnings: string[] = [];
@@ -572,7 +1066,7 @@ export async function parseHtmlDeck(options: ParseHtmlOptions = {}): Promise<Sli
   const sections = deck.length > 0 ? deck.children("section.slide") : $("section.slide");
   const slides = sections
     .toArray()
-    .map((section, index) => parseSlide($, $(section), index + 1));
+    .map((section, index) => parseSlide($, $(section), index + 1, browserLayouts[index + 1]));
 
   const allSections = $("section.slide").length;
   if (deck.length > 0 && allSections !== slides.length) {

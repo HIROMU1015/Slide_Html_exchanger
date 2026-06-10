@@ -29,9 +29,11 @@ export const THEME = {
   },
   text: {
     titleSize: 25.5,
-    bodySize: 16.5,
-    denseBodySize: 14.5,
-    leadSize: 18.5,
+    bodySize: 18,
+    denseBodySize: 18,
+    leadSize: 18,
+    cardBodySize: 18,
+    noteSize: 18,
     smallSize: 11.5,
     lineSpacingMultiple: 1.3
   },

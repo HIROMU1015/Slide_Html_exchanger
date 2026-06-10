@@ -79,11 +79,13 @@ export const typography = {
   leadSize: THEME.text.leadSize,
   bodySize: THEME.text.bodySize,
   denseBodySize: THEME.text.denseBodySize,
+  cardBodySize: THEME.text.cardBodySize,
+  noteSize: THEME.text.noteSize,
   smallSize: THEME.text.smallSize,
   lineSpacingMultiple: THEME.text.lineSpacingMultiple,
-  labelSize: 12,
+  labelSize: THEME.text.bodySize,
   equationSize: 24,
-  cardHeaderSize: 16.5
+  cardHeaderSize: THEME.text.bodySize
 } as const;
 
 export const defaultTextStyle = {

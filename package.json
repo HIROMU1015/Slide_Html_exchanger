@@ -15,7 +15,12 @@
     "visual:check": "tsx scripts/visual_compare.ts",
     "validate:deck": "tsx scripts/validate_deck.ts",
     "process:chapter": "tsx scripts/process_chapter.ts",
+    "process:supplement": "tsx scripts/process_supplement_chapter.ts",
+    "pptx:reorder": "tsx scripts/reorder_pptx_slides.ts",
+    "clear:inbox": "tsx scripts/clear_chapter_inbox.ts",
     "merge:decks": "tsx scripts/merge_decks.ts",
+    "merge:html": "tsx scripts/merge_html_slides.ts",
+    "font:pptx": "tsx scripts/set_pptx_default_font.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

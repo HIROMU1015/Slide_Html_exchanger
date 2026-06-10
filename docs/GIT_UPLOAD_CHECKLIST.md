@@ -8,7 +8,7 @@ Use this checklist before pushing the project to a remote repository.
 - `scripts/`
 - `docs/` guide files, except local PDFs
 - `chapters/manifest.json`
-- chapter placeholder files such as `.gitkeep` and `README.md`
+- chapter note files such as `chapters/<chapterId>/README.md`
 - `package.json`, `package-lock.json`, `tsconfig.json`
 - `.gitignore` and `.gitattributes`
 
@@ -17,13 +17,8 @@ Use this checklist before pushing the project to a remote repository.
 - `node_modules/`
 - `.tools/`
 - `docs/source_paper.pdf`
-- `input/slides.html`
-- `input/slides_reference.pdf`
-- `slide_data.json`
-- `output/`
-- `chapters/<chapterId>/input/`
-- `chapters/<chapterId>/slide_data.json`
-- `chapters/<chapterId>/output/`
+- `input/<chapterId>/`
+- `output/<chapterId>/`
 - `dist/`
 
 ## Before Push

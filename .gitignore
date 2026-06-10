@@ -14,21 +14,14 @@ yarn-error.log*
 docs/*.pdf
 !docs/source_paper.README.md
 
-# Deprecated root-level local inputs and generated outputs
+# Chapter-local inputs and generated outputs
 /input/*
 !/input/.gitkeep
-!/input/assets/
-!/input/assets/**/
-/input/assets/**/*
-!/input/assets/**/.gitkeep
 /output/*
 !/output/.gitkeep
-!/output/preview/
-/output/preview/*
-!/output/preview/.gitkeep
 /slide_data.json
 
-# Chapter-local source material and generated outputs
+# Deprecated chapter-nested source material and generated outputs
 /chapters/*/input/*
 !/chapters/*/input/.gitkeep
 !/chapters/*/input/assets/
@@ -45,6 +38,12 @@ docs/*.pdf
 # Final combined artifacts
 /dist/*
 !/dist/.gitkeep
+
+# Local slide/content materials that should not be published
+/*speaker_notes*.md
+/slide*.html
+/slide*.png
+/table_content.jpg
 
 # Office temporary lock files
 ~$*.pptx

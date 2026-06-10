@@ -16,7 +16,23 @@ export interface RichTextStyle {
   baseline?: "superscript" | "subscript";
 }
 
+export interface RichTextOptions {
+  convertInlineEquations?: boolean;
+}
+
 const accentSelectors = new Set(["accent-text"]);
+export const inlineEquationMarkerPrefix = "__INLINE_EQ_";
+
+let inlineEquationMarkerIndex = 0;
+
+function inlineEquationMarker(equationId: string): string {
+  inlineEquationMarkerIndex += 1;
+  return `${inlineEquationMarkerPrefix}${equationId}_${String(inlineEquationMarkerIndex).padStart(4, "0")}__`;
+}
+
+function isInlineEquationMarker(value: string): boolean {
+  return value.startsWith(inlineEquationMarkerPrefix);
+}
 
 function normalizeText(value: string): string {
   return value.replace(/\s+/g, " ");
@@ -71,8 +87,11 @@ function styleOptions(style: RichTextStyle): Record<string, unknown> {
   if (style.breakLine) {
     options.breakLine = true;
   }
-  if (style.baseline) {
-    options.vertAlign = style.baseline;
+  if (style.baseline === "superscript") {
+    options.superscript = true;
+  }
+  if (style.baseline === "subscript") {
+    options.subscript = true;
   }
   return options;
 }
@@ -87,7 +106,9 @@ function appendRun(runs: RichTextRun[], text: string, style: RichTextStyle): voi
   if (
     last &&
     JSON.stringify(last.options ?? {}) === JSON.stringify(options) &&
-    !style.breakLine
+    !style.breakLine &&
+    !isInlineEquationMarker(text) &&
+    !isInlineEquationMarker(last.text)
   ) {
     last.text += text;
     return;
@@ -100,7 +121,14 @@ function appendRun(runs: RichTextRun[], text: string, style: RichTextStyle): voi
   runs.push(run);
 }
 
-function visitNode($: CheerioAPI, node: AnyNode, runs: RichTextRun[], style: RichTextStyle): void {
+function appendBreak(runs: RichTextRun[]): void {
+  const last = runs[runs.length - 1];
+  if (!last || !last.text.endsWith("\n")) {
+    runs.push({ text: "\n", options: { breakLine: true } });
+  }
+}
+
+function visitNode($: CheerioAPI, node: AnyNode, runs: RichTextRun[], style: RichTextStyle, options: RichTextOptions): void {
   if (node.type === "text") {
     appendRun(runs, normalizeText((node as Text).data), style);
     return;
@@ -111,18 +139,41 @@ function visitNode($: CheerioAPI, node: AnyNode, runs: RichTextRun[], style: Ric
   }
 
   const element = node as Element;
-  if (element.tagName.toLowerCase() === "br") {
+  const tag = element.tagName.toLowerCase();
+  if (tag === "br") {
     appendRun(runs, "\n", { ...style, breakLine: true });
     return;
   }
 
+  const classes = new Set((element.attribs.class ?? "").split(/\s+/).filter(Boolean));
+  if (classes.has("inline-equation")) {
+    const equationId = element.attribs["data-equation-id"]?.trim();
+    if (equationId && options.convertInlineEquations !== false) {
+      appendRun(runs, inlineEquationMarker(equationId), {
+        ...style,
+        fontFace: THEME.fonts.math
+      });
+      return;
+    }
+    for (const child of element.children) {
+      visitNode($, child, runs, { ...style, fontFace: THEME.fonts.math }, options);
+    }
+    return;
+  }
+
   const nextStyle = mergeStyle(style, element);
+  if (tag === "li") {
+    appendRun(runs, "• ", nextStyle);
+  }
   for (const child of element.children) {
-    visitNode($, child, runs, nextStyle);
+    visitNode($, child, runs, nextStyle, options);
+  }
+  if (tag === "p" || tag === "li") {
+    appendBreak(runs);
   }
 }
 
-export function htmlToRichTextRuns(html: string, baseStyle: RichTextStyle = {}): RichTextRun[] {
+export function htmlToRichTextRuns(html: string, baseStyle: RichTextStyle = {}, options: RichTextOptions = {}): RichTextRun[] {
   const $ = load(`<root>${html}</root>`, { xmlMode: false });
   const root = $("root").get(0);
   const runs: RichTextRun[] = [];
@@ -132,10 +183,22 @@ export function htmlToRichTextRuns(html: string, baseStyle: RichTextStyle = {}):
   }
 
   for (const child of root.children) {
-    visitNode($, child, runs, baseStyle);
+    visitNode($, child, runs, baseStyle, options);
   }
 
-  return compactRuns(runs);
+  const compacted = compactRuns(runs);
+  while (compacted.length > 0) {
+    const last = compacted[compacted.length - 1];
+    if (!last) {
+      break;
+    }
+    last.text = last.text.replace(/\n+$/g, "");
+    if (last.text) {
+      break;
+    }
+    compacted.pop();
+  }
+  return compacted;
 }
 
 export function accentPhraseRuns(text: string, phrases: string[], accentColor: string = THEME.colors.accent): RichTextRun[] {
@@ -182,7 +245,12 @@ export function compactRuns(runs: RichTextRun[]): RichTextRun[] {
       continue;
     }
     const last = compacted[compacted.length - 1];
-    if (last && JSON.stringify(last.options ?? {}) === JSON.stringify(run.options ?? {})) {
+    if (
+      last &&
+      JSON.stringify(last.options ?? {}) === JSON.stringify(run.options ?? {}) &&
+      !isInlineEquationMarker(last.text) &&
+      !isInlineEquationMarker(run.text)
+    ) {
       last.text += run.text;
     } else {
       compacted.push({ ...run });
