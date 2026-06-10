@@ -17,8 +17,40 @@ docs/*.pdf
 # Chapter-local inputs and generated outputs
 /input/*
 !/input/.gitkeep
+!/input/ch[0-9][0-9]/
+!/input/ch[0-9][0-9]/.gitkeep
+!/input/ch[0-9][0-9]/inbox/
+!/input/ch[0-9][0-9]/inbox/.gitkeep
+!/input/ch[0-9][0-9]/archive/
+!/input/ch[0-9][0-9]/archive/.gitkeep
+!/input/ch[0-9][0-9]/assets/
+!/input/ch[0-9][0-9]/assets/.gitkeep
+/input/ch[0-9][0-9]/*
+!/input/ch[0-9][0-9]/.gitkeep
+!/input/ch[0-9][0-9]/inbox/
+!/input/ch[0-9][0-9]/inbox/.gitkeep
+!/input/ch[0-9][0-9]/archive/
+!/input/ch[0-9][0-9]/archive/.gitkeep
+!/input/ch[0-9][0-9]/assets/
+!/input/ch[0-9][0-9]/assets/.gitkeep
+/input/ch[0-9][0-9]/inbox/*
+!/input/ch[0-9][0-9]/inbox/.gitkeep
+/input/ch[0-9][0-9]/archive/*
+!/input/ch[0-9][0-9]/archive/.gitkeep
+/input/ch[0-9][0-9]/assets/*
+!/input/ch[0-9][0-9]/assets/.gitkeep
 /output/*
 !/output/.gitkeep
+!/output/ch[0-9][0-9]/
+!/output/ch[0-9][0-9]/.gitkeep
+!/output/ch[0-9][0-9]/preview/
+!/output/ch[0-9][0-9]/preview/.gitkeep
+/output/ch[0-9][0-9]/*
+!/output/ch[0-9][0-9]/.gitkeep
+!/output/ch[0-9][0-9]/preview/
+!/output/ch[0-9][0-9]/preview/.gitkeep
+/output/ch[0-9][0-9]/preview/*
+!/output/ch[0-9][0-9]/preview/.gitkeep
 /slide_data.json
 
 # Deprecated chapter-nested source material and generated outputs

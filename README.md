@@ -110,7 +110,7 @@ Scripts accept `--chapter <chapterId>`. If omitted, `ch01` is used.
 
 Recommended user workflow:
 
-1. Ask Codex to create a new chapter input/output folder and manifest entry, such as `ch02`.
+1. Use one of the default chapter workspaces, `ch00` through `ch10`.
 2. Place new or updated files in the chapter inbox:
 
 ```text
@@ -142,6 +142,19 @@ Any previous canonical files are copied to `input/<chapterId>/archive/<timestamp
 When the full conversion pipeline completes successfully, the inbox contents are moved to `input/<chapterId>/archive/<timestamp>/inbox/`, leaving `input/<chapterId>/inbox/` empty. If the pipeline fails, the inbox is left intact.
 
 All chapter conversions use the shared implementation in `src/`. The text size defaults, rich-text preservation, and shape templates described below apply to any chapter processed with `--chapter <chapterId>`; avoid chapter-local workarounds unless the source HTML itself requires a unique layout.
+
+Fresh clones include empty tracked workspaces for `ch00` through `ch10`:
+
+```text
+input/chXX/
+  inbox/
+  archive/
+  assets/
+output/chXX/
+  preview/
+```
+
+Only `.gitkeep` placeholders are tracked in these folders. Real chapter HTML, reference PDFs, equation registries, generated decks, exported PDFs, reports, and previews remain ignored by Git.
 
 For manual step-by-step work, use:
 
